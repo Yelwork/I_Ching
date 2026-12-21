@@ -10,6 +10,7 @@
     detail: null,
     studyingDay: 1,
     lessonIndex: 0,
+    lessonRecap: false,
     quizIndex: 0,
     quizPicked: null,
     quizScore: 0,
@@ -86,6 +87,40 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function learnedDay() {
+    const done = db.completed.length ? Math.max.apply(null, db.completed) : 0;
+    const studying = state.view === "lesson" ? state.studyingDay : 0;
+    return Math.max(done, studying, currentDay());
+  }
+
+  function trigramLessonMeta(t) {
+    const day = learnedDay();
+    const track30 = db.track === 30;
+    const natureDay = track30 ? 2 : 4;
+    const imageDay = track30 ? 4 : 8;
+    const numberDay = track30 ? 5 : 9;
+    const placeDay = track30 ? 5 : 10;
+    const elementDay = track30 ? 5 : 11;
+    let html = "";
+    if (day >= natureDay) html += "<p>性質：" + esc(t.nature) + "</p>";
+    if (day >= numberDay || day >= elementDay) {
+      html += "<p>";
+      if (day >= numberDay) html += "先天數 " + t.number;
+      if (day >= numberDay && day >= elementDay) html += " · ";
+      if (day >= elementDay) html += esc(t.wuxing);
+      html += "</p>";
+    }
+    if (day >= imageDay || day >= placeDay) {
+      html += '<p class="muted">';
+      const bits = [];
+      if (day >= imageDay) bits.push(t.family, t.body);
+      if (day >= placeDay) bits.push("後天" + t.direction);
+      html += esc(bits.join(" · ")) + "</p>";
+    }
+    if (!html) html = "<p>先認卦畫、卦名和卦象。</p>";
+    return html;
   }
 
   function yaoName(n) {
@@ -180,8 +215,9 @@
   function renderOnboarding() {
     return shell(
       '<header class="topbar"><div><p class="kicker">每日一課</p><h1 class="brand">易課</h1></div></header>' +
-      '<section class="card"><h2>用一個月或兩個月，先把基礎走穩</h2>' +
-      "<p>每日大約十五至二十五分鐘。內容分三段：先認陰陽與八卦，再記六十四卦的上下結構，然後按梅花易數的通行規則練習起卦、互卦、變卦與體用。</p>" +
+      '<section class="card"><h2>沒學過，也可以從第一課開始</h2>' +
+      "<p>每日先看講解，再記重點，最後做小測。不用預先上過課。每日大約十五至二十五分鐘。</p>" +
+      "<p>內容分三段：先認陰陽與八卦，再記六十四卦的上下結構，然後按梅花易數的通行規則練習起卦、互卦、變卦與體用。</p>" +
       "<p>三十日可以建立骨架，並能自己排一卦。六十日可以把卦名記得較穩，並讀過六十四卦的卦辭大意與大象。</p>" +
       '<p class="note">這是記誦與方法練習。兩個月之後，適合繼續讀爻辭與注解；還不到通曉全部《易》學，也不能把排盤結果當作對未來的保證。</p></section>' +
       '<button class="track" data-start="30"><strong>三十日</strong><br><span class="muted">每日份量較密，先求會認、會排。</span></button>' +
@@ -202,12 +238,13 @@
       '<section class="card"><div class="progress"><span style="width:' + pct + '%"></span></div>' +
       '<p class="small muted">已完成 ' + db.completed.length + " / " + db.track + " 日</p>" +
       "<h2>" + esc(lesson.title) + "</h2><p>" + esc(lesson.goal) + "</p>" +
-      "<h3>今日必背</h3><ul class=\"steps\">" + recite + "</ul>" +
+      '<p class="small muted">今日先看講解。讀完之後，再記下面這些。</p>' +
+      "<h3>" + (locked || allDone() ? "今日要記得" : "讀完再記") + "</h3><ul class=\"steps\">" + recite + "</ul>" +
       (allDone()
         ? '<p class="note">這條路線已經走完。溫習頁會繼續安排卡片；卦典可以每日重看一卦。</p>'
         : locked
           ? '<p class="note">今日功課已完成。明日會開下一課。現在可以溫習卡片，或重看今日內容。</p><button class="btn secondary block" data-action="start-lesson">重看今日功課</button>'
-          : '<button class="btn block" data-action="start-lesson">開始今日功課</button>') +
+          : '<button class="btn block" data-action="start-lesson">開始今日講解</button>') +
       "</section>" +
       '<section class="card"><h3>溫習</h3><p class="muted">今日到期 ' + due + " 張。先自己說，再翻開。</p>" +
       '<button class="btn secondary block" data-go="review"' + (due ? "" : " disabled") + ">開始溫習</button></section>" +
@@ -223,27 +260,37 @@
     const card = lesson.cards[state.lessonIndex];
     const total = lesson.cards.length;
     let body = "";
-    if (!card) {
-      body = '<section class="card"><h2>功課讀完</h2><p>接著做今日小測。小測用來找出還沒記住的地方。</p>' +
+    if (state.lessonRecap || !card) {
+      const recite = lesson.recite.map((line) => "<li>" + esc(line) + "</li>").join("");
+      body = '<section class="card"><p class="kicker">講解讀完</p><h2>先用自己的話說一次</h2>' +
+        "<p>不用一次背熟。說得出大意，就可以做小測；說不出，可以重看講解。</p>" +
+        '<ul class="steps">' + recite + "</ul>" +
         '<button class="btn block" data-action="start-quiz">開始小測</button>' +
-        '<button class="btn ghost block mt" data-action="finish-day">先完成今日，稍後再測</button></section>';
+        '<button class="btn ghost block mt" data-action="restart-lesson">重看今日講解</button></section>';
     } else if (card.type === "read") {
-      body = '<section class="card"><p class="kicker">' + (state.lessonIndex + 1) + " / " + total + "</p><h2>" + esc(card.title) + "</h2>" +
+      body = '<section class="card"><p class="kicker">講解 ' + (state.lessonIndex + 1) + " / " + total + "</p><h2>" + esc(card.title) + "</h2>" +
+        card.body.map((p) => "<p>" + esc(p) + "</p>").join("") + "</section>";
+    } else if (card.type === "yao") {
+      body = '<section class="card"><p class="kicker">講解 ' + (state.lessonIndex + 1) + " / " + total + "</p><h2>" + esc(card.title) + "</h2>" +
+        '<div class="yao-demo">' + guaHtml(card.lines, 0, true) + "</div>" +
         card.body.map((p) => "<p>" + esc(p) + "</p>").join("") + "</section>";
     } else if (card.type === "trigram") {
       const t = Y.TRIGRAM_BY_ID[card.id];
-      body = '<section class="card"><p class="kicker">' + (state.lessonIndex + 1) + " / " + total + '</p><div class="gua-wrap">' +
+      body = '<section class="card"><p class="kicker">講解 ' + (state.lessonIndex + 1) + " / " + total + '</p><div class="gua-wrap">' +
         guaHtml(t.lines, 0, true) + "<div><h2>" + esc(t.name) + "為" + esc(t.xiang) + "</h2>" +
-        "<p>先天數 " + t.number + " · " + esc(t.wuxing) + " · " + esc(t.nature) + "</p>" +
-        '<p class="muted">' + esc(t.family) + " · " + esc(t.body) + " · 後天" + esc(t.direction) + "</p></div></div>" +
+        trigramLessonMeta(t) + "</div></div>" +
         '<p class="small muted">三爻由下而上畫。看的時候先說最下一爻。</p></section>';
     } else if (card.type === "hex") {
       const hx = D.HEX_BY_ID[card.id];
       const up = Y.TRIGRAM_BY_ID[hx.upper];
       const lo = Y.TRIGRAM_BY_ID[hx.lower];
-      body = '<section class="card"><p class="kicker">第 ' + hx.id + " 卦 · " + (state.lessonIndex + 1) + " / " + total + '</p><div class="gua-wrap">' +
+      const glossReady = state.studyingDay >= (db.track === 30 ? 25 : 46);
+      body = '<section class="card"><p class="kicker">第 ' + hx.id + " 卦 · 講解 " + (state.lessonIndex + 1) + " / " + total + '</p><div class="gua-wrap">' +
         guaHtml(hexLines(hx.id), 0, true) + "<div><h2>" + esc(hx.full) + "</h2><p>上" + esc(up.xiang) + " " + esc(up.name) + "，下" + esc(lo.xiang) + " " + esc(lo.name) + "</p></div></div>" +
-        '<p class="serif">' + esc(hx.gua) + "</p><p>" + esc(hx.gloss) + "</p><p class=\"small muted\">" + esc(hx.xiang) + "</p></section>";
+        (glossReady
+          ? '<p class="serif">' + esc(hx.gua) + "</p><p>" + esc(hx.gloss) + "</p><p class=\"small muted\">" + esc(hx.xiang) + "</p>"
+          : '<p class="small muted">這一階段先記卦畫、全名、上卦和下卦。卦辭留到後面的卦義課再讀。</p>') +
+        "</section>";
     } else if (card.type === "example") {
       body = '<section class="card"><p class="kicker">觀梅占</p><h2>辰年十二月十七日申時</h2>' +
         renderCast(Y.castFromNumbers(5, 12, 17, 9), true) + "</section>";
@@ -252,7 +299,7 @@
     return shell(
       '<header class="topbar"><div><p class="kicker">第 ' + day + " 日</p><h1 class=\"brand\">功課</h1></div>" +
       '<button class="btn ghost" data-go="today">離開</button></header>' + body +
-      (card ? '<button class="btn block" data-action="next-card">' + (state.lessonIndex + 1 === total ? "讀完，去小測" : nextLabel) + "</button>" : ""),
+      (card && !state.lessonRecap ? '<button class="btn block" data-action="next-card">' + (state.lessonIndex + 1 === total ? "讀完，先回想" : nextLabel) + "</button>" : ""),
       "today"
     );
   }
@@ -424,6 +471,16 @@
       }
       result += "</section>";
     }
+    const practiceReady = (db.completed.length ? Math.max.apply(null, db.completed) : 0) >= (db.track === 30 ? 18 : 31);
+    if (!practiceReady) {
+      return shell(
+        '<header class="topbar"><div><p class="kicker">稍後再練</p><h1 class="brand">練習</h1></div></header>' +
+        '<section class="card"><h2>先把前面的課讀完</h2>' +
+        "<p>起卦要用到八卦、先天數和除法取餘。這些會在之後的每日講解裡逐步教。學到起卦那一課並完成後，這裡就會打開。</p>" +
+        '<button class="btn block" data-go="today">回到今日</button></section>',
+        "practice"
+      );
+    }
     return shell(
       '<header class="topbar"><div><p class="kicker">核對規則</p><h1 class="brand">練習</h1></div></header>' +
       '<div class="row mb"><button class="btn ' + (mode === "time" ? "" : "secondary") + '" data-pmode="time">時間起卦</button>' +
@@ -550,17 +607,18 @@
       state.view = "lesson";
       state.studyingDay = currentDay();
       state.lessonIndex = 0;
+      state.lessonRecap = false;
       render();
       window.scrollTo(0, 0);
     } else if (action === "next-card") {
       const lesson = lessons()[state.studyingDay - 1];
-      if (state.lessonIndex < lesson.cards.length) state.lessonIndex += 1;
-      if (state.lessonIndex >= lesson.cards.length) {
-        state.view = "quiz";
-        state.quizIndex = 0;
-        state.quizPicked = null;
-        state.quizScore = 0;
-      }
+      if (state.lessonIndex < lesson.cards.length - 1) state.lessonIndex += 1;
+      else state.lessonRecap = true;
+      render();
+      window.scrollTo(0, 0);
+    } else if (action === "restart-lesson") {
+      state.lessonIndex = 0;
+      state.lessonRecap = false;
       render();
       window.scrollTo(0, 0);
     } else if (action === "start-quiz") {
